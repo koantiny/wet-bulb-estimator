@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wet Bulb Estimator</title>
+  <style>
+    /* --- Base --- */
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 1rem;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 1rem;
+      line-height: 1.5;
+      color: #1a1a1a;
+      background: #f5f5f5;
+    }
+
+    main {
+      max-width: 32rem;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 0.25rem;
+      font-size: 1.35rem;
+      font-weight: 700;
+    }
+
+    .subtitle {
+      margin: 0 0 1.25rem;
+      color: #555;
+      font-size: 0.9rem;
+    }
+
+    /* --- Form --- */
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+      padding: 1rem;
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 0.25rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 0.5rem 0.65rem;
+      font-size: 1rem;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
+
+    input[type="text"]:focus {
+      outline: 2px solid #333;
+      outline-offset: 1px;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    button {
+      padding: 0.5rem 0.85rem;
+      font-size: 0.95rem;
+      font-family: inherit;
+      color: #fff;
+      background: #222;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #444;
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    button.secondary {
+      color: #222;
+      background: #e8e8e8;
+    }
+
+    button.secondary:hover {
+      background: #ddd;
+    }
+
+    .unit-toggle {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.9rem;
+    }
+
+    .unit-toggle fieldset {
+      display: flex;
+      gap: 0.75rem;
+      margin: 0;
+      padding: 0;
+      border: none;
+    }
+
+    .unit-toggle legend {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+    }
+
+    /* --- Status / errors --- */
+    .status {
+      min-height: 1.4em;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+      color: #444;
+    }
+
+    .status.error {
+      color: #a00;
+    }
+
+    .status.loading {
+      color: #555;
+    }
+
+    /* --- Results --- */
+    #results {
+      display: none;
+    }
+
+    #results.visible {
+      display: block;
+    }
+
+    .location-meta {
+      margin-bottom: 0.75rem;
+      font-size: 0.9rem;
+      color: #444;
+    }
+
+    .location-meta strong {
+      color: #1a1a1a;
+    }
+
+    /* Wet bulb hero — base + risk color levels (thresholds in °C; see JS) */
+    .wet-bulb {
+      margin-bottom: 1rem;
+      padding: 1.25rem 1rem;
+      text-align: center;
+      color: #fff;
+      background: #1a1a1a;
+      border-radius: 6px;
+      border: 2px solid transparent;
+    }
+
+    /* Lower risk: < 25°C */
+    .wet-bulb.risk-low {
+      color: #0b2e13;
+      background: #b7e4c7;
+      border-color: #2d6a4f;
+    }
+
+    /* Caution: 25–27.9°C — light bg needs dark text */
+    .wet-bulb.risk-caution {
+      color: #3d2e00;
+      background: #ffe566;
+      border-color: #b8860b;
+    }
+
+    /* High: 28–30.9°C */
+    .wet-bulb.risk-high {
+      color: #3d1a00;
+      background: #ff9f43;
+      border-color: #c45c00;
+    }
+
+    /* Danger: 31–34.9°C */
+    .wet-bulb.risk-danger {
+      color: #fff;
+      background: #c0392b;
+      border-color: #7b241c;
+    }
+
+    /* Extreme: ≥ 35°C (often cited theoretical limit for prolonged exposure) */
+    .wet-bulb.risk-extreme {
+      color: #fff;
+      background: #4a0e4e;
+      border-color: #2d0a30;
+    }
+
+    .wet-bulb .label {
+      margin: 0 0 0.35rem;
+      font-size: 0.85rem;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      opacity: 0.9;
+    }
+
+    .wet-bulb .value {
+      margin: 0;
+      font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+      font-size: 2.75rem;
+      font-weight: 700;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .wet-bulb .unit {
+      font-size: 1.25rem;
+      font-weight: 500;
+      opacity: 0.9;
+    }
+
+    .wet-bulb .risk-label {
+      margin: 0.5rem 0 0;
+      font-size: 0.95rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .wet-bulb .risk-hint {
+      margin: 0.25rem 0 0;
+      font-size: 0.8rem;
+      font-weight: 500;
+      opacity: 0.9;
+    }
+
+    /* Open-Meteo model comparison (secondary line inside hero) */
+    .wb-compare {
+      display: none;
+      margin-top: 0.85rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid rgba(0, 0, 0, 0.18);
+      font-size: 0.85rem;
+      line-height: 1.4;
+    }
+
+    .wet-bulb.risk-danger .wb-compare,
+    .wet-bulb.risk-extreme .wb-compare {
+      border-top-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .wb-compare.visible {
+      display: block;
+    }
+
+    .wb-compare .compare-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: center;
+      gap: 0.35rem 0.65rem;
+    }
+
+    .wb-compare .compare-label {
+      opacity: 0.9;
+    }
+
+    .wb-compare .compare-value {
+      font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .wb-compare .compare-delta {
+      font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      opacity: 0.95;
+    }
+
+    .wb-compare .agree-chip {
+      display: inline-block;
+      margin-top: 0.4rem;
+      padding: 0.15rem 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.12);
+    }
+
+    .wet-bulb.risk-danger .wb-compare .agree-chip,
+    .wet-bulb.risk-extreme .wb-compare .agree-chip {
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .wb-compare .band-note {
+      display: none;
+      margin: 0.4rem 0 0;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .wb-compare .band-note.visible {
+      display: block;
+    }
+
+    /* Compact legend under results */
+    .risk-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.75rem;
+      margin: 0 0 1rem;
+      padding: 0;
+      list-style: none;
+      font-size: 0.75rem;
+      color: #444;
+    }
+
+    .risk-legend li {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+
+    .risk-legend .swatch {
+      display: inline-block;
+      width: 0.75rem;
+      height: 0.75rem;
+      border-radius: 2px;
+      border: 1px solid rgba(0, 0, 0, 0.2);
+      flex-shrink: 0;
+    }
+
+    .risk-legend .swatch.risk-low { background: #b7e4c7; }
+    .risk-legend .swatch.risk-caution { background: #ffe566; }
+    .risk-legend .swatch.risk-high { background: #ff9f43; }
+    .risk-legend .swatch.risk-danger { background: #c0392b; }
+    .risk-legend .swatch.risk-extreme { background: #4a0e4e; }
+
+    /* Supporting metrics */
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+
+    @media (max-width: 360px) {
+      .metrics {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .metric {
+      padding: 0.75rem;
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+    }
+
+    .metric .label {
+      margin: 0 0 0.2rem;
+      font-size: 0.8rem;
+      color: #555;
+    }
+
+    .metric .value {
+      margin: 0;
+      font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+      font-size: 1.2rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .note {
+      padding: 0.75rem 0.9rem;
+      font-size: 0.85rem;
+      color: #444;
+      background: #fff;
+      border: 1px solid #ddd;
+      border-left: 3px solid #666;
+      border-radius: 4px;
+    }
+
+    .note code {
+      font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+      font-size: 0.9em;
+    }
+
+    footer {
+      margin-top: 1.5rem;
+      font-size: 0.8rem;
+      color: #777;
+    }
+
+    footer a {
+      color: #444;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Wet Bulb Estimator</h1>
+    <p class="subtitle">Current conditions via Open-Meteo (1/3 rule estimate)</p>
+
+    <section class="controls" aria-label="Location and units">
+      <div>
+        <label for="location-input">Zip code or City, State</label>
+        <input
+          id="location-input"
+          type="text"
+          placeholder="e.g. 10001 or Austin, TX"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </div>
+
+      <div class="btn-row">
+        <button type="button" id="btn-location" class="secondary">
+          Use My Location
+        </button>
+        <button type="button" id="btn-fetch">Get Current Data</button>
+      </div>
+
+      <div class="unit-toggle">
+        <span>Units:</span>
+        <fieldset>
+          <legend>Temperature unit</legend>
+          <label>
+            <input type="radio" name="unit" value="C" checked /> °C
+          </label>
+          <label>
+            <input type="radio" name="unit" value="F" /> °F
+          </label>
+        </fieldset>
+      </div>
+    </section>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+
+    <section id="results" aria-label="Current conditions">
+      <div class="location-meta">
+        <div><strong id="place-name">—</strong></div>
+        <div id="timestamp">—</div>
+      </div>
+
+      <div class="wet-bulb" id="wet-bulb-box" role="status" aria-live="polite">
+        <p class="label">Wet Bulb · 1/3 rule estimate</p>
+        <p class="value">
+          <span id="wb-value">—</span><span class="unit" id="wb-unit">°C</span>
+        </p>
+        <p class="risk-label" id="wb-risk-label">—</p>
+        <p class="risk-hint" id="wb-risk-hint"></p>
+
+        <!-- Model comparison: hidden until wet_bulb_temperature_2m is available -->
+        <div class="wb-compare" id="wb-compare" hidden>
+          <div class="compare-row">
+            <span class="compare-label">Open-Meteo model</span>
+            <span class="compare-value" id="wb-model-value">—</span>
+            <span class="compare-delta" id="wb-model-delta"></span>
+          </div>
+          <div>
+            <span class="agree-chip" id="wb-agree-chip"></span>
+          </div>
+          <p class="band-note" id="wb-band-note"></p>
+        </div>
+      </div>
+
+      <ul class="risk-legend" aria-label="Wet bulb risk color key">
+        <li><span class="swatch risk-low" aria-hidden="true"></span> &lt;25°C Lower</li>
+        <li><span class="swatch risk-caution" aria-hidden="true"></span> 25–28°C Caution</li>
+        <li><span class="swatch risk-high" aria-hidden="true"></span> 28–31°C High</li>
+        <li><span class="swatch risk-danger" aria-hidden="true"></span> 31–35°C Danger</li>
+        <li><span class="swatch risk-extreme" aria-hidden="true"></span> ≥35°C Extreme</li>
+      </ul>
+
+      <div class="metrics">
+        <div class="metric">
+          <p class="label">Dry Bulb Temp</p>
+          <p class="value" id="temp-value">—</p>
+        </div>
+        <div class="metric">
+          <p class="label">Dew Point</p>
+          <p class="value" id="dew-value">—</p>
+        </div>
+        <div class="metric">
+          <p class="label">Relative Humidity</p>
+          <p class="value" id="rh-value">—</p>
+        </div>
+        <div class="metric">
+          <p class="label">Coordinates</p>
+          <p class="value" id="coords-value">—</p>
+        </div>
+      </div>
+
+      <p class="note">
+        <strong>1/3 rule:</strong>
+        Wet bulb is estimated as
+        <code>wb = T − (T − Td) / 3</code>,
+        where <code>T</code> is dry-bulb temperature and <code>Td</code> is dew point.
+        This is a simple approximation, not a psychrometric calculation.
+        <strong>Open-Meteo model</strong> is the API’s
+        <code>wet_bulb_temperature_2m</code> for the same conditions (comparison only).
+        Δ is estimate − model.
+      </p>
+      <p class="note" style="margin-top: 0.5rem;">
+        <strong>Color bands:</strong>
+        Applied to the 1/3-rule estimate. Approximate heat-stress awareness ranges (°C).
+        Not medical or occupational advice; thresholds vary by source and activity.
+      </p>
+    </section>
+
+    <footer>
+      Data from
+      <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+      (no API key required).
+    </footer>
+  </main>
+
+  <script>
+    /**
+     * Wet Bulb Estimator — current conditions only
+     *
+     * Structure is kept simple so later features (e.g. past 24h table)
+     * can plug into fetchWeather() / renderResults() without a rewrite.
+     */
+
+    // --- Config ---
+    const GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
+    const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+
+    /**
+     * Wet-bulb risk bands (thresholds in °C, exclusive upper bound style:
+     * first band where wetBulbC < maxC wins; last band is catch-all).
+     * Tweak here only — CSS classes are risk-low | risk-caution | etc.
+     */
+    const RISK_BANDS = [
+      {
+        maxC: 25,
+        className: "risk-low",
+        label: "Lower risk",
+        hint: "Heat stress less likely for most people at rest",
+      },
+      {
+        maxC: 28,
+        className: "risk-caution",
+        label: "Caution",
+        hint: "Rising heat stress — take breaks, hydrate",
+      },
+      {
+        maxC: 31,
+        className: "risk-high",
+        label: "High risk",
+        hint: "Strenuous activity can be unsafe",
+      },
+      {
+        maxC: 35,
+        className: "risk-danger",
+        label: "Danger",
+        hint: "Serious heat illness risk even with rest",
+      },
+      {
+        maxC: Infinity,
+        className: "risk-extreme",
+        label: "Extreme",
+        hint: "Near theoretical limit for prolonged exposure (~35°C)",
+      },
+    ];
+
+    const RISK_CLASS_NAMES = RISK_BANDS.map((b) => b.className);
+
+    /** |Δ| thresholds (°C) for estimate vs Open-Meteo model agreement chip */
+    const AGREE_CLOSE_C = 0.5;
+    const AGREE_MODERATE_C = 1.5;
+
+    // --- State (all temperatures stored in °C) ---
+    /** @type {{
+     *   tempC: number,
+     *   dewC: number,
+     *   rh: number,
+     *   wetBulbC: number,
+     *   modelWetBulbC: number | null,
+     *   placeName: string,
+     *   latitude: number,
+     *   longitude: number,
+     *   time: string,
+     *   timezone: string
+     * } | null} */
+    let currentData = null;
+
+    // --- DOM ---
+    const locationInput = document.getElementById("location-input");
+    const btnLocation = document.getElementById("btn-location");
+    const btnFetch = document.getElementById("btn-fetch");
+    const statusEl = document.getElementById("status");
+    const resultsEl = document.getElementById("results");
+    const unitRadios = document.querySelectorAll('input[name="unit"]');
+
+    // --- Unit helpers ---
+
+    /** @returns {"C" | "F"} */
+    function getUnit() {
+      const checked = document.querySelector('input[name="unit"]:checked');
+      return checked && checked.value === "F" ? "F" : "C";
+    }
+
+    /** Convert °C → display unit */
+    function toDisplayTemp(celsius) {
+      if (getUnit() === "F") {
+        return (celsius * 9) / 5 + 32;
+      }
+      return celsius;
+    }
+
+    function unitSymbol() {
+      return getUnit() === "F" ? "°F" : "°C";
+    }
+
+    /** Format a number with one decimal (monospace-friendly) */
+    function fmt1(n) {
+      return Number(n).toFixed(1);
+    }
+
+    // --- Wet bulb (1/3 rule) ---
+    // wb = T - (T - Td) / 3
+    // Inputs must be in the same unit (°C or °F); result matches input unit.
+    function wetBulbOneThird(temp, dewpoint) {
+      return temp - (temp - dewpoint) / 3;
+    }
+
+    /**
+     * Map wet-bulb °C → risk band (always evaluate in Celsius).
+     * @param {number} wetBulbC
+     * @returns {{ className: string, label: string, hint: string }}
+     */
+    function getRiskBand(wetBulbC) {
+      for (let i = 0; i < RISK_BANDS.length; i++) {
+        if (wetBulbC < RISK_BANDS[i].maxC) {
+          return RISK_BANDS[i];
+        }
+      }
+      return RISK_BANDS[RISK_BANDS.length - 1];
+    }
+
+    /**
+     * Describe how close the 1/3-rule estimate is to the Open-Meteo model value.
+     * Delta is estimate − model (positive ⇒ estimate warmer).
+     * @param {number} estimateC
+     * @param {number} modelC
+     * @returns {{ absDeltaC: number, signedDeltaC: number, chip: string }}
+     */
+    function compareToModel(estimateC, modelC) {
+      const signedDeltaC = estimateC - modelC;
+      const absDeltaC = Math.abs(signedDeltaC);
+      let chip;
+      if (absDeltaC < AGREE_CLOSE_C) {
+        chip = "Agrees with model";
+      } else if (absDeltaC < AGREE_MODERATE_C) {
+        chip = "Close to model";
+      } else {
+        chip = "Differs from model";
+      }
+      return { absDeltaC, signedDeltaC, chip };
+    }
+
+    /** Format signed delta for display unit (e.g. "Δ −0.5 °C"). Δ scales by 9/5 in °F. */
+    function formatDelta(deltaC) {
+      const deltaDisplay = getUnit() === "F" ? (deltaC * 9) / 5 : deltaC;
+      const sign = deltaDisplay > 0 ? "+" : "";
+      return "Δ " + sign + fmt1(deltaDisplay) + " " + unitSymbol();
+    }
+
+    // --- Status UI ---
+
+    function setStatus(message, type) {
+      statusEl.textContent = message || "";
+      statusEl.className = "status" + (type ? " " + type : "");
+    }
+
+    function setLoading(isLoading) {
+      btnFetch.disabled = isLoading;
+      btnLocation.disabled = isLoading;
+      if (isLoading) {
+        setStatus("Loading…", "loading");
+      }
+    }
+
+    // --- Open-Meteo: geocoding ---
+
+    /**
+     * Resolve a free-text query (city, "City, State", or zip) to coordinates.
+     * @param {string} query
+     * @returns {Promise<{ latitude: number, longitude: number, name: string, admin1?: string, country?: string }>}
+     */
+    async function geocode(query) {
+      const url = new URL(GEOCODING_URL);
+      url.searchParams.set("name", query);
+      url.searchParams.set("count", "1");
+      url.searchParams.set("language", "en");
+
+      const res = await fetch(url.toString());
+      if (!res.ok) {
+        throw new Error("Geocoding request failed (" + res.status + ").");
+      }
+
+      const data = await res.json();
+      if (!data.results || data.results.length === 0) {
+        throw new Error('No location found for "' + query + '". Try a city name or zip code.');
+      }
+
+      const r = data.results[0];
+      const parts = [r.name, r.admin1, r.country_code || r.country].filter(Boolean);
+      return {
+        latitude: r.latitude,
+        longitude: r.longitude,
+        name: parts.join(", "),
+        admin1: r.admin1,
+        country: r.country,
+      };
+    }
+
+    // --- Open-Meteo: current weather ---
+
+    /**
+     * Fetch current temp, dew point, RH. Temps always requested in °C.
+     * @param {number} latitude
+     * @param {number} longitude
+     */
+    async function fetchWeather(latitude, longitude) {
+      const url = new URL(FORECAST_URL);
+      url.searchParams.set("latitude", String(latitude));
+      url.searchParams.set("longitude", String(longitude));
+      // current supports the same variables as hourly
+      url.searchParams.set(
+        "current",
+        "temperature_2m,relative_humidity_2m,dewpoint_2m,wet_bulb_temperature_2m"
+      );
+      url.searchParams.set("temperature_unit", "celsius");
+      url.searchParams.set("timezone", "auto");
+
+      const res = await fetch(url.toString());
+      if (!res.ok) {
+        throw new Error("Weather request failed (" + res.status + ").");
+      }
+
+      const data = await res.json();
+      if (!data.current) {
+        throw new Error("Weather response missing current conditions.");
+      }
+
+      // Prefer dewpoint_2m; also accept dew_point_2m if the API renames it.
+      const cur = data.current;
+      const tempC = cur.temperature_2m;
+      const dewC =
+        cur.dewpoint_2m !== undefined ? cur.dewpoint_2m : cur.dew_point_2m;
+      const rh = cur.relative_humidity_2m;
+      const modelWb = cur.wet_bulb_temperature_2m;
+
+      if (
+        tempC === undefined ||
+        tempC === null ||
+        dewC === undefined ||
+        dewC === null
+      ) {
+        throw new Error("Incomplete weather data (missing temperature or dew point).");
+      }
+
+      return {
+        tempC: Number(tempC),
+        dewC: Number(dewC),
+        rh: rh !== undefined && rh !== null ? Number(rh) : null,
+        // Model wet bulb is optional — comparison UI hides if missing
+        modelWetBulbC:
+          modelWb !== undefined && modelWb !== null ? Number(modelWb) : null,
+        time: cur.time || "",
+        timezone: data.timezone || "",
+        latitude: data.latitude ?? latitude,
+        longitude: data.longitude ?? longitude,
+      };
+    }
+
+    // --- Render ---
+
+    function formatTimestamp(isoTime, timezone) {
+      if (!isoTime) return "—";
+      // Open-Meteo current.time is already local wall time when timezone=auto
+      // (e.g. "2026-07-10T14:15"). Avoid re-parsing through the browser TZ.
+      const pretty = isoTime.replace("T", " ");
+      return timezone ? pretty + " · " + timezone : pretty;
+    }
+
+    function renderResults() {
+      if (!currentData) {
+        resultsEl.classList.remove("visible");
+        return;
+      }
+
+      const d = currentData;
+      const u = unitSymbol();
+      const risk = getRiskBand(d.wetBulbC);
+      const wbBox = document.getElementById("wet-bulb-box");
+      const compareEl = document.getElementById("wb-compare");
+      const bandNoteEl = document.getElementById("wb-band-note");
+
+      document.getElementById("place-name").textContent = d.placeName;
+      document.getElementById("timestamp").textContent = formatTimestamp(
+        d.time,
+        d.timezone
+      );
+
+      document.getElementById("wb-value").textContent = fmt1(
+        toDisplayTemp(d.wetBulbC)
+      );
+      document.getElementById("wb-unit").textContent = u;
+
+      // Color-code the hero box by 1/3-rule risk (thresholds always in °C)
+      RISK_CLASS_NAMES.forEach((c) => wbBox.classList.remove(c));
+      wbBox.classList.add(risk.className);
+      document.getElementById("wb-risk-label").textContent = risk.label;
+      document.getElementById("wb-risk-hint").textContent = risk.hint;
+
+      // Open-Meteo model comparison (secondary; hide if unavailable)
+      if (d.modelWetBulbC !== null && d.modelWetBulbC !== undefined) {
+        const cmp = compareToModel(d.wetBulbC, d.modelWetBulbC);
+        const modelRisk = getRiskBand(d.modelWetBulbC);
+
+        document.getElementById("wb-model-value").textContent =
+          fmt1(toDisplayTemp(d.modelWetBulbC)) + " " + u;
+        document.getElementById("wb-model-delta").textContent = formatDelta(
+          cmp.signedDeltaC
+        );
+        document.getElementById("wb-agree-chip").textContent = cmp.chip;
+
+        if (modelRisk.className !== risk.className) {
+          bandNoteEl.textContent =
+            "Risk bands differ: estimate “" +
+            risk.label +
+            "” vs model “" +
+            modelRisk.label +
+            "”";
+          bandNoteEl.classList.add("visible");
+        } else {
+          bandNoteEl.textContent = "";
+          bandNoteEl.classList.remove("visible");
+        }
+
+        compareEl.hidden = false;
+        compareEl.classList.add("visible");
+      } else {
+        compareEl.hidden = true;
+        compareEl.classList.remove("visible");
+        bandNoteEl.textContent = "";
+        bandNoteEl.classList.remove("visible");
+      }
+
+      document.getElementById("temp-value").textContent =
+        fmt1(toDisplayTemp(d.tempC)) + " " + u;
+      document.getElementById("dew-value").textContent =
+        fmt1(toDisplayTemp(d.dewC)) + " " + u;
+      document.getElementById("rh-value").textContent =
+        d.rh !== null && d.rh !== undefined ? fmt1(d.rh) + " %" : "—";
+      document.getElementById("coords-value").textContent =
+        d.latitude.toFixed(3) + ", " + d.longitude.toFixed(3);
+
+      resultsEl.classList.add("visible");
+    }
+
+    // --- Orchestration ---
+
+    /**
+     * Load weather for known coordinates and optional display name.
+     * When placeName is omitted (e.g. browser geolocation), show a coords label.
+     */
+    async function loadForCoords(latitude, longitude, placeName) {
+      setLoading(true);
+      try {
+        const weather = await fetchWeather(latitude, longitude);
+        const name =
+          placeName ||
+          "Your location (" +
+            latitude.toFixed(3) +
+            ", " +
+            longitude.toFixed(3) +
+            ")";
+
+        currentData = {
+          tempC: weather.tempC,
+          dewC: weather.dewC,
+          rh: weather.rh,
+          wetBulbC: wetBulbOneThird(weather.tempC, weather.dewC),
+          modelWetBulbC: weather.modelWetBulbC,
+          placeName: name,
+          latitude: weather.latitude,
+          longitude: weather.longitude,
+          time: weather.time,
+          timezone: weather.timezone,
+        };
+
+        setStatus("");
+        renderResults();
+      } catch (err) {
+        currentData = null;
+        resultsEl.classList.remove("visible");
+        setStatus(err.message || "Something went wrong.", "error");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleFetch() {
+      const query = locationInput.value.trim();
+      if (!query) {
+        setStatus("Enter a zip code or city, or use My Location.", "error");
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const place = await geocode(query);
+        // Continue loading with known name (loading flag cleared in loadForCoords)
+        setLoading(false);
+        await loadForCoords(place.latitude, place.longitude, place.name);
+      } catch (err) {
+        currentData = null;
+        resultsEl.classList.remove("visible");
+        setStatus(err.message || "Something went wrong.", "error");
+        setLoading(false);
+      }
+    }
+
+    function handleUseLocation() {
+      if (!navigator.geolocation) {
+        setStatus("Geolocation is not supported by this browser.", "error");
+        return;
+      }
+
+      setLoading(true);
+      setStatus("Getting your location…", "loading");
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const { latitude, longitude } = pos.coords;
+          await loadForCoords(latitude, longitude, null);
+        },
+        (err) => {
+          setLoading(false);
+          let msg = "Could not get your location.";
+          if (err.code === err.PERMISSION_DENIED) {
+            msg = "Location permission denied. Enter a place manually.";
+          } else if (err.code === err.POSITION_UNAVAILABLE) {
+            msg = "Location unavailable. Enter a place manually.";
+          } else if (err.code === err.TIMEOUT) {
+            msg = "Location request timed out. Try again.";
+          }
+          setStatus(msg, "error");
+        },
+        { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 }
+      );
+    }
+
+    // --- Events ---
+
+    btnFetch.addEventListener("click", handleFetch);
+    btnLocation.addEventListener("click", handleUseLocation);
+
+    locationInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleFetch();
+      }
+    });
+
+    unitRadios.forEach((radio) => {
+      radio.addEventListener("change", () => {
+        // Re-render from stored °C values — no re-fetch needed
+        renderResults();
+      });
+    });
+  </script>
+</body>
+</html>
